@@ -1,6 +1,7 @@
 const jwt = require("jsonwebtoken");
+const { pool } = require("../db/pool");
 
-function requireAuth(req, res, next) {
+async function requireAuth(req, res, next) {
   const authorization = req.get("authorization");
   const match = authorization && authorization.match(/^Bearer\s+(.+)$/i);
 
@@ -22,7 +23,21 @@ function requireAuth(req, res, next) {
       return res.status(401).json({ error: "Invalid or expired token." });
     }
 
-    req.user = { id: payload.sub, userType: payload.userType };
+    // Verify user still exists and has not been disabled
+    const userRes = await pool.query(
+      `SELECT id, user_type, is_disabled FROM users WHERE id = $1`,
+      [payload.sub]
+    );
+
+    if (userRes.rowCount === 0) {
+      return res.status(401).json({ error: "User account no longer exists." });
+    }
+
+    if (userRes.rows[0].is_disabled) {
+      return res.status(403).json({ error: "Your account has been suspended or deactivated. Contact support." });
+    }
+
+    req.user = { id: payload.sub, userType: userRes.rows[0].user_type || payload.userType };
     return next();
   } catch (_error) {
     return res.status(401).json({ error: "Invalid or expired token." });

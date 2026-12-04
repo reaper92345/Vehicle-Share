@@ -62,6 +62,23 @@ async function runStartupMigrations() {
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deployment_location TEXT;
   `);
 
+  // 4. Equipment inspections and maintenance logs
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS equipment_inspections (
+      id SERIAL PRIMARY KEY,
+      equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+      inspector_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      inspection_type VARCHAR(50) NOT NULL DEFAULT 'pre_rental',
+      engine_hours NUMERIC(10, 1) NOT NULL DEFAULT 0.0,
+      fuel_level VARCHAR(20) NOT NULL DEFAULT '100%',
+      overall_condition VARCHAR(30) NOT NULL DEFAULT 'Operational',
+      checklist_passed BOOLEAN NOT NULL DEFAULT TRUE,
+      notes TEXT,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS equipment_inspections_equipment_id_idx ON equipment_inspections (equipment_id);
+  `);
+
   console.log("[DB Migration] Schema is verified and up-to-date.");
 }
 

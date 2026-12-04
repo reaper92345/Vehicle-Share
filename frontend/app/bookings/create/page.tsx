@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { SmoothModal, MagneticButton, useNotification } from "../../../components/smoothui";
 import { EquipmentTrackingMap, LocationPoint, calculateMobilizationCharge, calculateNepalRoadDistanceKm, DEPOT_ORIGIN } from "../../../components/EquipmentTrackingMap";
+import { AvailabilityCalendar } from "../../../components/AvailabilityCalendar";
 
 interface BookedRange {
   start_date: string;
@@ -491,6 +492,23 @@ function CreateBookingContent() {
               <p className="text-xs text-slate-500 mb-6">Select your requested rental dates below.</p>
 
               <form onSubmit={handleSubmit} className="space-y-4">
+                {/* Interactive Availability Calendar */}
+                <div className="mb-2">
+                  <label className="block text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+                    Availability & Date Range
+                  </label>
+                  <AvailabilityCalendar
+                    bookedRanges={equipment.booked_dates || []}
+                    quantity={(equipment as any).quantity || 1}
+                    startDate={startDate}
+                    endDate={endDate}
+                    onSelectDate={(start, end) => {
+                      setStartDate(start);
+                      setEndDate(end);
+                    }}
+                  />
+                </div>
+
                 {/* Start Date */}
                 <div>
                   <label className="block text-sm font-semibold text-slate-700 mb-1">

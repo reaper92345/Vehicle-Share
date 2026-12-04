@@ -10,6 +10,7 @@ const reviewRoutes = require("./routes/review.routes");
 const paymentRoutes = require("./routes/payments.routes");
 const adminRoutes = require("./routes/admin.routes");
 const userRoutes = require("./routes/user.routes");
+const inspectionRoutes = require("./routes/inspection.routes");
 const { notFound, errorHandler } = require("./middleware/error.middleware");
 
 const app = express();
@@ -33,6 +34,16 @@ app.use(
 );
 app.use(express.json({ limit: "1mb" }));
 
+// Global standard rate limiter to prevent scraping and denial-of-service
+const globalLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 600, // 600 requests per 15 minutes per IP
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "Too many requests. Please slow down and try again later." },
+});
+app.use(globalLimiter);
+
 app.get("/api/health", (_req, res) => {
   res.status(200).json({ status: "ok" });
 });
@@ -52,6 +63,7 @@ app.use("/api/reviews", reviewRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/users", userRoutes);
+app.use("/api/inspections", inspectionRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

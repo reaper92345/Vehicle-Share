@@ -4,10 +4,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import useSWR from "swr";
-import { Truck, BarChart3, Pencil, MapPin, Navigation, Crosshair } from "lucide-react";
-import RenterDashboard from "./components/RenterDashboard";
-import { TiltCard, MagneticButton } from "../../components/smoothui";
-// Removed renter.css import to avoid conflicts
+import { Truck, Pencil, MapPin, Navigation, Crosshair } from "lucide-react";
+import PortalNav from "../../components/PortalNav";
 
 interface Equipment {
   id: string;
@@ -131,72 +129,11 @@ export default function EquipmentListPage() {
 
   return (
     <main className="min-h-screen bg-slate-50 pb-20">
-      <header className="mx-auto max-w-7xl px-6 py-6">
-        <nav className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-sm">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-brand-700 text-lg font-bold text-white">E</div>
-            <div>
-              <p className="text-lg font-semibold text-slate-900">EquipShare</p>
-              <p className="text-xs text-slate-500">Rent heavy equipment smarter</p>
-            </div>
-          </Link>
-          <div className="flex items-center gap-4">
-            <Link href="/hire/dashboard" className="text-sm font-semibold text-slate-700 hover:text-slate-900">
-              Hire dashboard
-            </Link>
-            <Link href="/owner/dashboard" className="text-sm font-semibold text-slate-700 hover:text-slate-900">
-              Lister dashboard
-            </Link>
-            <Link href="/bookings" className="text-sm font-semibold text-slate-700 hover:text-slate-900">
-              Bookings & Requests
-            </Link>
-            <Link href="/equipment/create" className="btn-primary" title="Add new equipment listing">List Equipment</Link>
-            {user ? (
-              <>
-                <div className="flex items-center gap-1">
-                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-200 text-sm font-medium text-slate-700">
-                    {getInitial()}
-                  </div>
-                </div>
-                <button onClick={handleLogout} className="px-4 py-2 text-sm font-medium text-red-600 hover:underline">Logout</button>
-              </>
-            ) : (
-              <Link href="/login" className="px-3 py-2 text-sm font-medium text-slate-700 hover:text-slate-900" title="Login to your account">Login</Link>
-            )}
-          </div>
-        </nav>
-      </header>
+      <PortalNav subtitle="Nepal heavy equipment marketplace" />
 
-      {/* Tab selector */}
-      <div className="mx-auto max-w-7xl px-6 py-4 flex space-x-3">
-        <button
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm ${activeTab === "equipment"
-              ? "bg-brand-700 text-white shadow-brand-700/20"
-              : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
-            }`}
-          onClick={() => setActiveTab("equipment")}
-        >
-          <Truck className="w-4 h-4" />
-          <span>Equipment Catalog</span>
-        </button>
-        {canSeeRenterTab && (
-          <button
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-2xl text-xs font-bold transition shadow-sm ${activeTab === "renter"
-                ? "bg-brand-700 text-white shadow-brand-700/20"
-                : "bg-white text-slate-700 hover:bg-slate-100 border border-slate-200"
-              }`}
-            onClick={() => setActiveTab("renter")}
-          >
-            <BarChart3 className="w-4 h-4" />
-            <span>Financial Summary</span>
-          </button>
-        )}
-      </div>
-
-      {/* Content based on active tab */}
-      {activeTab === "equipment" ? (
-        <div className="mx-auto max-w-7xl px-6 py-8">
-          {/* Filters */}
+      {/* Main Catalog Content */}
+      <div className="mx-auto max-w-7xl px-6 py-4">
+        {/* Filters */}
           <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
             <div>
               <h1 className="text-3xl font-bold text-slate-900">Browse Equipment</h1>
@@ -296,8 +233,8 @@ export default function EquipmentListPage() {
           {!isLoading && equipmentList && (
             <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
               {equipmentList.map((item) => (
-                <TiltCard key={item.id} className="card flex flex-col overflow-hidden hover:shadow-xl">
-                  <img src={item.image_url} alt={item.title} className="h-48 w-full object-cover" />
+                <div key={item.id} className="card flex flex-col overflow-hidden border border-slate-200/80 shadow-xs hover:shadow-md transition-shadow duration-200 bg-white rounded-2xl">
+                  <img src={item.image_url} alt={item.title} className="h-48 w-full object-cover border-b border-slate-100" />
                   <div className="flex flex-1 flex-col p-5">
                     <div className="flex items-center justify-between">
                       <span className="rounded-full bg-brand-50 px-2.5 py-0.5 text-xs font-semibold text-brand-700">{item.category}</span>
@@ -341,23 +278,19 @@ export default function EquipmentListPage() {
                             </Link>
                           )}
                           <Link href={`/bookings/create?equipment_id=${item.id}`}>
-                            <MagneticButton className="btn-primary text-xs py-2 px-4 rounded-xl" title="Book this equipment">
+                            <button className="btn-primary text-xs py-2 px-4 rounded-xl font-semibold shadow-xs hover:bg-brand-800 transition-colors" title="Book this equipment">
                               Book Now
-                            </MagneticButton>
+                            </button>
                           </Link>
                         </div>
                       </div>
                     </div>
                   </div>
-                </TiltCard>
+                </div>
               ))}
             </div>
           )}
-        </div>
-      ) : (
-        // Renter Dashboard tab
-        <RenterDashboard />
-      )}
+      </div>
     </main>
   );
 }

@@ -99,16 +99,12 @@ The Next ESLint config was removed because its development-only dependency tree 
 
 For authenticated endpoints, use `Authorization: Bearer <token>`. User types are `renter`, `owner`, and `both`; equipment categories are `Agriculture` and `Construction`.
 
-**Admin username:** `langoor92345@gmail.com`
-
-**Admin password:** `AdminPass!2023`tdGgdfOqeNcu
-
 ## Setup & Admin Login
 
 ### 1️⃣ Start the Docker stack
 ```powershell
 # From the project root (d:\\Rajendra\\Vehicle Share)
-Docker compose up -d   # starts db, backend, and frontend containers
+docker compose up -d   # starts db, backend, and frontend containers
 ```
 
 ### 2️⃣ Verify PostgreSQL is running (optional)
@@ -121,22 +117,22 @@ You should see a `equipshare=#` prompt. Run `SELECT version();` to confirm.
 ### 3️⃣ Create the admin user
 ```powershell
 # Still from the project root
-node backend/scripts/create-admin.js
+node backend/scripts/create-admin.js --email admin@example.com --password "<YOUR_STRONG_PASSWORD>" --full_name "Admin User"
 ```
-You should see `Admin user created successfully.` (or `Admin user already exists.` if it was run before).
+You should see `✅ Admin user created:` in the output.
 
 ### 4️⃣ Test the login
 #### Via API (cURL)
 ```bash
 curl -X POST http://localhost:4000/api/auth/login \
   -H "Content-Type: application/json" \
-  -d '{"email":"langoor92345@gmail.com","password":"AdminPass!2023"}'
+  -d '{"email":"admin@example.com","password":"<YOUR_STRONG_PASSWORD>"}'
 ```
 You will receive a JSON response containing a JWT token.
 
 #### Via UI
 1. Open `http://localhost:3000/login` in your browser.
-2. Enter the admin email **langoor92345@gmail.com** and password **AdminPass!2023**.
+2. Enter the admin email and password you configured in Step 3.
 3. You should be logged in and see the admin UI.
 
 ### 5️⃣ (Optional) Use a local PostgreSQL client

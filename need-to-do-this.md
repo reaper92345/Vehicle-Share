@@ -40,14 +40,12 @@ If any step fails, copy the error output and let me know.
 
 ---
 
-## 4️⃣ (Optional) Create / refresh the admin account
+## 4️⃣ (Optional) Create an admin account
 ```powershell
 cd "D:/Rajendra/Vehicle Share/backend"
-node scripts/create-admin.js   # will output: "Admin account created or credentials updated."
+node scripts/create-admin.js --email admin@example.com --password "<YOUR_STRONG_PASSWORD>" --full_name "Admin User"
 ```
-The admin credentials are:
-- **Email:** `langoor92345@gmail.com`
-- **Password:** `AdminPass!2023`
+Use the email and password you passed to the script when logging in.
 
 ---
 
