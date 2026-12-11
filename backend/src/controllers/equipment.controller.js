@@ -82,10 +82,6 @@ const EQUIPMENT_FIELDS = {
     },
     required: false,
   },
-  // New optional fields
-  condition: { column: "condition", validate: (value) => typeof value === "string" && isNonEmptyString(value, 100), required: false },
-  manufacturer: { column: "manufacturer", validate: (value) => typeof value === "string" && isNonEmptyString(value, 120), required: false },
-  year_of_manufacture: { column: "year_of_manufacture", validate: (value) => Number.isInteger(value) && value > 1900 && value <= new Date().getFullYear(), required: false },
 };
 
 function validateEquipmentInput(body, partial) {
@@ -157,9 +153,12 @@ const listEquipment = asyncHandler(async (req, res) => {
   }
 
   // 2. Geospatial Filtering & Calculation (Bounding Box + Haversine)
-  const userLat = lat !== undefined ? Number(lat) : null;
-  const userLng = lng !== undefined ? Number(lng) : null;
-  const searchRadiusKm = radius_km !== undefined ? Math.min(1000, Math.max(1, Number(radius_km))) : null;
+  const userLat = lat !== undefined && lat !== "" ? Number(lat) : null;
+  const userLng = lng !== undefined && lng !== "" ? Number(lng) : null;
+  const searchRadiusKm =
+    radius_km !== undefined && radius_km !== ""
+      ? Math.min(1000, Math.max(1, Number(radius_km)))
+      : null;
 
   const hasGeoQuery =
     userLat !== null &&
@@ -468,11 +467,18 @@ const deleteEquipment = asyncHandler(async (req, res) => {
   if (!equipmentId) {
     return res.status(400).json({ error: 'Invalid equipment id.' });
   }
-  const result = await pool.query('DELETE FROM equipment WHERE id = $1 RETURNING id', [equipmentId]);
-  if (result.rowCount === 0) {
-    return res.status(404).json({ error: 'Equipment not found.' });
+  try {
+    const result = await pool.query('DELETE FROM equipment WHERE id = $1 RETURNING id', [equipmentId]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: 'Equipment not found.' });
+    }
+    res.status(200).json({ message: 'Equipment deleted.' });
+  } catch (error) {
+    if (error.code === '23503') {
+      return res.status(409).json({ error: 'Cannot delete equipment that has existing bookings.' });
+    }
+    throw error;
   }
-  res.status(200).json({ message: 'Equipment deleted.' });
 });
 
 module.exports = {

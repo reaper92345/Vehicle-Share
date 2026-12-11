@@ -30,4 +30,42 @@ pool.on("error", (error) => {
   console.error("Unexpected PostgreSQL pool error:", error);
 });
 
-module.exports = { pool };
+function assertValidQueryArgs(queryTextOrConfig, values) {
+  if (typeof queryTextOrConfig === "string") {
+    if (queryTextOrConfig.trim().length === 0) {
+      throw new TypeError("pool.query received an empty SQL query string.");
+    }
+  } else if (
+    queryTextOrConfig &&
+    typeof queryTextOrConfig === "object" &&
+    typeof queryTextOrConfig.text === "string"
+  ) {
+    if (queryTextOrConfig.text.trim().length === 0) {
+      throw new TypeError("pool.query received an empty SQL config.text string.");
+    }
+  } else {
+    throw new TypeError(
+      `pool.query received an invalid or undefined query (${String(queryTextOrConfig)}). Check for a missing comma between a SQL template literal and its parameter array.`
+    );
+  }
+
+  if (values !== undefined && typeof values !== "function" && !Array.isArray(values)) {
+    throw new TypeError(
+      "pool.query received non-array query parameters; expected an array of parameter values."
+    );
+  }
+}
+
+const rawQuery = pool.query.bind(pool);
+pool.query = function safePoolQuery(queryTextOrConfig, values, callback) {
+  assertValidQueryArgs(queryTextOrConfig, values);
+  if (values === undefined) {
+    return rawQuery(queryTextOrConfig);
+  }
+  if (callback === undefined) {
+    return rawQuery(queryTextOrConfig, values);
+  }
+  return rawQuery(queryTextOrConfig, values, callback);
+};
+
+module.exports = { pool, assertValidQueryArgs };

@@ -51,7 +51,7 @@ const createBooking = asyncHandler(async (req, res) => {
   }
 
   const equipmentResult = await pool.query(
-    `SELECT id, owner_id, price_per_day, is_available, title, COALESCE(quantity, 1) AS quantity
+    `SELECT id, owner_id, category, price_per_day, is_available, title, COALESCE(quantity, 1) AS quantity
      FROM equipment
      WHERE id = $1`,
     [equipment_id]
@@ -157,7 +157,7 @@ const returnBooking = asyncHandler(async (req, res) => {
   const { return_notes } = req.body || {};
 
   const bookingResult = await pool.query(
-    `SELECT b.id, b.status, b.equipment_id, e.owner_id, b.renter_id, e.title AS equipment_title
+    `SELECT b.id, b.status, b.payment_status, b.equipment_id, e.owner_id, b.renter_id, e.title AS equipment_title
      FROM bookings b
      JOIN equipment e ON e.id = b.equipment_id
      WHERE b.id = $1`,
@@ -179,6 +179,10 @@ const returnBooking = asyncHandler(async (req, res) => {
 
   if (booking.status !== "Active" && booking.status !== "Approved") {
     return res.status(409).json({ error: `Cannot return a booking that is currently ${booking.status}. Only Active or Approved rentals can be returned.` });
+  }
+
+  if (booking.payment_status !== "paid") {
+    return res.status(409).json({ error: "Payment is required before this equipment can be returned." });
   }
 
   const updated = await pool.query(
@@ -253,10 +257,16 @@ const listAllBookings = asyncHandler(async (req, res) => {
     conditions.push(`b.payment_status = $${values.length}`);
   }
   if (from) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(from)) || Number.isNaN(new Date(`${from}T00:00:00.000Z`).getTime())) {
+      return res.status(400).json({ error: "from must be a valid YYYY-MM-DD date." });
+    }
     values.push(from);
     conditions.push(`b.start_date >= $${values.length}`);
   }
   if (to) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(to)) || Number.isNaN(new Date(`${to}T00:00:00.000Z`).getTime())) {
+      return res.status(400).json({ error: "to must be a valid YYYY-MM-DD date." });
+    }
     values.push(to);
     conditions.push(`b.end_date <= $${values.length}`);
   }
@@ -324,11 +334,18 @@ const deleteBooking = asyncHandler(async (req, res) => {
   if (!bookingId) {
     return res.status(400).json({ error: "Invalid booking id." });
   }
-  const result = await pool.query("DELETE FROM bookings WHERE id = $1 RETURNING id", [bookingId]);
-  if (result.rowCount === 0) {
-    return res.status(404).json({ error: "Booking not found." });
+  try {
+    const result = await pool.query("DELETE FROM bookings WHERE id = $1 RETURNING id", [bookingId]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "Booking not found." });
+    }
+    res.status(200).json({ message: "Booking deleted." });
+  } catch (error) {
+    if (error.code === "23503") {
+      return res.status(409).json({ error: "Cannot delete booking because dependent reviews exist." });
+    }
+    throw error;
   }
-  res.status(200).json({ message: "Booking deleted." });
 });
 
 module.exports = {

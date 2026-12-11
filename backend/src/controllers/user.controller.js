@@ -128,11 +128,18 @@ const deleteUser = asyncHandler(async (req, res) => {
   if (!userId) {
     return res.status(400).json({ error: "Invalid user id." });
   }
-  const result = await pool.query("DELETE FROM users WHERE id = $1 RETURNING id", [userId]);
-  if (result.rowCount === 0) {
-    return res.status(404).json({ error: "User not found." });
+  try {
+    const result = await pool.query("DELETE FROM users WHERE id = $1 RETURNING id", [userId]);
+    if (result.rowCount === 0) {
+      return res.status(404).json({ error: "User not found." });
+    }
+    res.status(200).json({ message: "User deleted." });
+  } catch (error) {
+    if (error.code === "23503") {
+      return res.status(409).json({ error: "Cannot delete user because related equipment, bookings, or reviews exist. Disable the account instead." });
+    }
+    throw error;
   }
-  res.status(200).json({ message: "User deleted." });
 });
 
 module.exports = { listDirectory, listUsers, createUser, updateUser, deleteUser };

@@ -1,7 +1,7 @@
 const fs = require('fs');
 
-// We have owner_id: '5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c' (Rajendra Tahamata)
-// We will also create additional verified fleet owners/companies in Nepal:
+// Seed verified fleet owners/companies in Nepal:
+// 0. Nepal National Fleet Depot (Bhaktapur)
 // 1. Everest Heavy Equipments Pvt Ltd (Kathmandu)
 // 2. Himalayan Earthmovers & Infra (Bhaktapur)
 // 3. Gandaki Construction & Plant Hire (Pokhara)
@@ -9,6 +9,7 @@ const fs = require('fs');
 // 5. Eastern Nepal Haulage & Cranes (Biratnagar)
 
 const extraOwners = [
+  { id: '5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c', name: 'Nepal National Fleet Depot', email: 'depot@equipshare.np', phone: '+977-9800000000', type: 'owner' },
   { id: 'a1b2c3d4-e5f6-47a8-b9c0-111111111111', name: 'Everest Heavy Equipment Hub', email: 'everest.fleet@equipshare.np', phone: '+977-9801122334', type: 'owner' },
   { id: 'a1b2c3d4-e5f6-47a8-b9c0-222222222222', name: 'Himalayan Earthmovers & Infra', email: 'himalayan.earth@equipshare.np', phone: '+977-9841239876', type: 'owner' },
   { id: 'a1b2c3d4-e5f6-47a8-b9c0-333333333333', name: 'Gandaki Plant & Tipper Rentals', email: 'gandaki.plant@equipshare.np', phone: '+977-9856012345', type: 'owner' },
@@ -17,7 +18,7 @@ const extraOwners = [
 ];
 
 const allOwnerIds = [
-  '5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c', // Rajendra Tahamata
+  '5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c',
   'a1b2c3d4-e5f6-47a8-b9c0-111111111111',
   'a1b2c3d4-e5f6-47a8-b9c0-222222222222',
   'a1b2c3d4-e5f6-47a8-b9c0-333333333333',
@@ -712,7 +713,7 @@ BEGIN;
 extraOwners.forEach(o => {
   sql += `INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('${o.id}', '${o.name}', '${o.email}', '${o.phone}', '\$2a\$10\$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', '${o.type}', FALSE)
-ON CONFLICT (email) DO NOTHING;\n`;
+ON CONFLICT DO NOTHING;\n`;
 });
 
 sql += `\n-- 2. Insert 85 Detailed Heavy Construction Vehicles & Tippers\n`;

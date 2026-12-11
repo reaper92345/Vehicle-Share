@@ -2,6 +2,8 @@ const { pool } = require("../db/pool");
 const { asyncHandler } = require("../utils/async-handler");
 const { parsePositiveInteger } = require("../utils/validation");
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 const createReview = asyncHandler(async (req, res) => {
   const { booking_id, rating, comment } = req.body || {};
 
@@ -56,6 +58,9 @@ const createReview = asyncHandler(async (req, res) => {
 
 const getReviewsForUser = asyncHandler(async (req, res) => {
   const userId = req.params.userId;
+  if (typeof userId !== "string" || !UUID_RE.test(userId)) {
+    return res.status(400).json({ error: "Invalid user id." });
+  }
   const userExists = await pool.query(`SELECT id FROM users WHERE id = $1`, [userId]);
   if (userExists.rowCount === 0) {
     return res.status(404).json({ error: "User not found." });

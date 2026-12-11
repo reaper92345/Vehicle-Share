@@ -193,6 +193,11 @@ export default function ModernOwnerDashboard() {
     const storedToken = localStorage.getItem("equipshare_token");
     if (!storedToken) return;
 
+    if (liveBooking.payment_status !== "paid") {
+      notifyError("Payment required", "This rental must be paid before the equipment can be returned.");
+      return;
+    }
+
     if (!window.confirm(`Confirm check-in and acknowledge return for "${liveBooking.equipment_title}"?`)) {
       return;
     }
@@ -609,7 +614,7 @@ export default function ModernOwnerDashboard() {
                               Rental period: {String(live?.start_date).slice(0, 10)} to {String(live?.end_date).slice(0, 10)}
                             </p>
                           </div>
-                          {live && (
+                          {live && live.payment_status === "paid" && (
                             <MagneticButton
                               onClick={() => handleAcknowledgeReturn(live)}
                               disabled={returningId === live.id}
@@ -618,6 +623,9 @@ export default function ModernOwnerDashboard() {
                               <RotateCcw className="w-3.5 h-3.5 text-emerald-600" />
                               <span>{returningId === live.id ? "Restocking..." : "Acknowledge Return & Restock"}</span>
                             </MagneticButton>
+                          )}
+                          {live && live.payment_status !== "paid" && (
+                            <p className="text-[11px] font-medium text-amber-700">Return unlocks after the renter pays</p>
                           )}
                         </div>
                       ) : (

@@ -34,10 +34,10 @@ const register = asyncHandler(async (req, res) => {
   const normalizedEmail = email.trim().toLowerCase();
 
   try {
-  const { rows } = await pool.query(
-    `INSERT INTO users (full_name, email, phone_number, password_hash, user_type)
-     VALUES ($1, $2, $3, $4, $5)
-     RETURNING id, full_name, email, phone_number, user_type, created_at`
+    const { rows } = await pool.query(
+      `INSERT INTO users (full_name, email, phone_number, password_hash, user_type)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, full_name, email, phone_number, user_type, created_at`,
       [full_name.trim(), normalizedEmail, phone_number.trim(), passwordHash, user_type]
     );
 

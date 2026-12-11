@@ -13,7 +13,7 @@ const createInspection = asyncHandler(async (req, res) => {
     notes,
   } = req.body || {};
 
-  const equipId = parsePositiveInteger(equipment_id);
+  const equipId = equipment_id !== undefined && equipment_id !== null ? parsePositiveInteger(String(equipment_id)) : null;
   if (!equipId) {
     return res.status(400).json({ error: "equipment_id must be a positive integer." });
   }

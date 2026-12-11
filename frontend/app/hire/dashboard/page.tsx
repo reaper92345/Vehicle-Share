@@ -164,6 +164,11 @@ export default function HireDashboard() {
 
   const handleReturnEquipment = async (booking: Booking) => {
     if (!token) return;
+    if (booking.payment_status !== "paid") {
+      notifyError("Payment required", "Pay for this rental before returning the equipment.");
+      return;
+    }
+
     const confirmReturn = window.confirm(
       `Are you sure you want to return "${booking.equipment_title}" and complete this rental?`
     );
@@ -304,14 +309,20 @@ export default function HireDashboard() {
                       <p className={`text-sm font-semibold ${remain < 0 ? "text-red-600" : "text-slate-700"}`}>
                         {remain < 0 ? `Return overdue by ${Math.abs(remain)} day(s)` : `Return due in ${remain} day(s)`}
                       </p>
-                      <MagneticButton
-                        onClick={() => handleReturnEquipment(b)}
-                        disabled={returningId === b.id}
-                        className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs px-4 py-2 font-semibold shadow-sm transition-colors flex items-center gap-1.5"
-                      >
-                        <CheckCircle className="w-3.5 h-3.5" />
-                        <span>{returningId === b.id ? "Processing Return..." : "Initiate & Confirm Return"}</span>
-                      </MagneticButton>
+                      {b.payment_status === "paid" ? (
+                        <MagneticButton
+                          onClick={() => handleReturnEquipment(b)}
+                          disabled={returningId === b.id}
+                          className="rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs px-4 py-2 font-semibold shadow-sm transition-colors flex items-center gap-1.5"
+                        >
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>{returningId === b.id ? "Processing Return..." : "Initiate & Confirm Return"}</span>
+                        </MagneticButton>
+                      ) : (
+                        <Link href="/bookings" className="text-xs font-semibold text-indigo-700">
+                          Pay before returning
+                        </Link>
+                      )}
                     </div>
                   </div>
                 </div>

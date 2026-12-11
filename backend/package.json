@@ -6,7 +6,9 @@
   "main": "src/server.js",
   "scripts": {
     "start": "node src/server.js",
-    "dev": "node --watch src/server.js"
+    "dev": "node --watch src/server.js",
+    "check": "node scripts/check-queries.js",
+    "test": "node scripts/check-queries.js"
   },
   "engines": {
     "node": ">=20"

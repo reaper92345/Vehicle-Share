@@ -151,13 +151,6 @@ export function AlgorithmShowcaseModal({ isOpen, onClose }: AlgorithmShowcaseMod
               </span>
             </div>
 
-            <div className="bg-white p-3.5 rounded-xl border border-slate-200 text-xs space-y-1 font-mono text-slate-800">
-              <p className="font-bold text-brand-800 font-sans">Great-Circle Spherical Distance Formula:</p>
-              <p>a = sin²(Δφ/2) + cos(φ₁) · cos(φ₂) · sin²(Δλ/2)</p>
-              <p>c = 2 · atan2(√a, √(1−a))</p>
-              <p>d = R · c   (where R = 6,371 km)</p>
-            </div>
-
             {/* Live Interactive Tester */}
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
               <h5 className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
@@ -221,7 +214,7 @@ export function AlgorithmShowcaseModal({ isOpen, onClose }: AlgorithmShowcaseMod
             </div>
 
             <p className="text-xs text-slate-600 leading-relaxed">
-              Before computing expensive trigonometric functions across thousands of machinery records, the server computes a 2D bounding box ($Δlat = R / 111.045$, $Δlng = R / (111.045 \cdot \cos(lat))$) to prune away ~95% of irrelevant machinery rows in SQL using indexed bounds.
+              Before computing expensive trigonometric functions across thousands of machinery records, the server computes a 2D bounding box  to prune away ~95% of irrelevant machinery rows in SQL using indexed bounds.
             </p>
 
             <div className="bg-white p-4 rounded-xl border border-slate-200 space-y-3">
@@ -262,9 +255,7 @@ export function AlgorithmShowcaseModal({ isOpen, onClose }: AlgorithmShowcaseMod
 
             <p className="text-xs text-slate-600 leading-relaxed">
               Prevents double-booking by testing interval intersection: an overlap exists if and only if
-              <code className="mx-1 px-1.5 py-0.5 bg-slate-200 rounded font-mono text-[11px]">
-                S_new ≤ E_existing AND E_new ≥ S_existing
-              </code>.
+              
               When inventory quantity Q &gt; 1, the system allows up to Q simultaneous bookings before flagging a 409 Conflict.
             </p>
 

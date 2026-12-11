@@ -66,7 +66,7 @@ async function runStartupMigrations() {
   await pool.query(`
     CREATE TABLE IF NOT EXISTS equipment_inspections (
       id SERIAL PRIMARY KEY,
-      equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+      equipment_id BIGINT NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
       inspector_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
       inspection_type VARCHAR(50) NOT NULL DEFAULT 'pre_rental',
       engine_hours NUMERIC(10, 1) NOT NULL DEFAULT 0.0,

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { 
   Truck, 
   ClipboardList, 
@@ -12,7 +13,6 @@ import {
   QrCode, 
   Check, 
   X,
-  ExternalLink,
   RotateCcw,
   CheckCircle 
 } from "lucide-react";
@@ -41,6 +41,7 @@ interface Booking {
 }
 
 export default function BookingsPage() {
+  const router = useRouter();
   const [renterBookings, setRenterBookings] = useState<Booking[]>([]);
   const [ownerBookings, setOwnerBookings] = useState<Booking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -59,7 +60,6 @@ export default function BookingsPage() {
   const [activePaymentBooking, setActivePaymentBooking] = useState<Booking | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [loadingQr, setLoadingQr] = useState(false);
-  const [confirmingPayment, setConfirmingPayment] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
   const [receiptInfo, setReceiptInfo] = useState<{ invoiceNo?: string; emailSent?: boolean; previewUrl?: string } | null>(null);
@@ -201,7 +201,9 @@ export default function BookingsPage() {
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
     try {
-      const res = await fetch(`${apiUrl}/api/payments/${booking.id}/qr`, {
+      const api = new URL(apiUrl);
+      const scanOrigin = `${window.location.protocol}//${window.location.hostname}${api.port ? `:${api.port}` : ""}`;
+      const res = await fetch(`${apiUrl}/api/payments/${booking.id}/qr?origin=${encodeURIComponent(scanOrigin)}`, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
@@ -218,52 +220,53 @@ export default function BookingsPage() {
     }
   };
 
-  // Mock Confirm payment action
-  const handleConfirmPayment = async () => {
-    if (!activePaymentBooking) return;
-    setConfirmingPayment(true);
-    setPaymentError(null);
-
+  useEffect(() => {
+    if (!activePaymentBooking || !token || paymentSuccess || !qrDataUrl) return;
+    let stopped = false;
+    let proceedTimer = 0;
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
-    try {
-      const res = await fetch(`${apiUrl}/api/payments/${activePaymentBooking.id}/confirm`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
-        },
-      });
+    const bookingId = activePaymentBooking.id;
 
-      if (res.ok) {
-        const data = await res.json().catch(() => ({}));
-        setPaymentSuccess(true);
-        setReceiptInfo({
-          invoiceNo: data.invoiceNo,
-          emailSent: Boolean(data.email?.sent),
-          previewUrl: data.email?.previewUrl,
+    const check = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/api/payments/${bookingId}/status`, {
+          headers: { Authorization: `Bearer ${token}` },
         });
+        if (!res.ok || stopped) return;
+        const data = await res.json();
+        if (data.payment_status !== "paid" || stopped) return;
 
-        if (data.email?.sent) {
-          setActionSuccess(`Payment confirmed! An official tax receipt (#${data.invoiceNo}) has been dispatched to your email.`);
-        } else {
-          setActionSuccess(`Payment confirmed! Receipt #${data.invoiceNo} generated.`);
-        }
-        await fetchAllBookings();
-        setTimeout(() => {
+        stopped = true;
+        setPaymentSuccess(true);
+        setReceiptInfo({ invoiceNo: data.invoiceNo });
+        setActionSuccess(`Payment successful. Receipt #${data.invoiceNo || "INV"} is ready.`);
+        setRenterBookings((prev) =>
+          prev.map((b) =>
+            String(b.id) === String(bookingId)
+              ? {
+                  ...b,
+                  payment_status: "paid",
+                  status: b.status === "Approved" ? "Active" : b.status,
+                }
+              : b
+          )
+        );
+        proceedTimer = window.setTimeout(() => {
           setActivePaymentBooking(null);
-          setPaymentSuccess(false);
-          setReceiptInfo(null);
-        }, 3000);
-      } else {
-        const err = await res.json().catch(() => ({}));
-        setPaymentError(err.error || "Failed to confirm payment.");
+          router.push("/hire/dashboard");
+        }, 1800);
+      } catch {
+        // Keep polling until the scan is received.
       }
-    } catch (e) {
-      setPaymentError("Network error while confirming payment.");
-    } finally {
-      setConfirmingPayment(false);
-    }
-  };
+    };
+
+    const timer = window.setInterval(check, 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(proceedTimer);
+    };
+  }, [activePaymentBooking, token, paymentSuccess, qrDataUrl, router]);
 
   const handleReturnEquipment = async (booking: Booking, userRoleType: "renter" | "owner") => {
     if (!token) return;
@@ -271,6 +274,11 @@ export default function BookingsPage() {
       userRoleType === "renter"
         ? `Are you sure you want to mark "${booking.equipment_title}" as returned?`
         : `Confirm receipt and check-in for returned equipment "${booking.equipment_title}"?`;
+
+    if (booking.payment_status !== "paid") {
+      setActionError("Payment is required before this equipment can be returned.");
+      return;
+    }
 
     if (!window.confirm(promptMsg)) return;
 
@@ -580,14 +588,18 @@ export default function BookingsPage() {
                               {b.payment_status === "paid" ? "Payment received" : "Awaiting renter payment"}
                             </p>
                           </div>
-                          <MagneticButton
-                            onClick={() => handleReturnEquipment(b, "owner")}
-                            disabled={returningId === b.id}
-                            className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 flex items-center gap-1 shadow-sm"
-                          >
-                            <RotateCcw className="w-3 h-3 text-emerald-600" />
-                            <span>{returningId === b.id ? "Checking in..." : "Acknowledge Return Received"}</span>
-                          </MagneticButton>
+                          {b.payment_status === "paid" ? (
+                            <MagneticButton
+                              onClick={() => handleReturnEquipment(b, "owner")}
+                              disabled={returningId === b.id}
+                              className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100 flex items-center gap-1 shadow-sm"
+                            >
+                              <RotateCcw className="w-3 h-3 text-emerald-600" />
+                              <span>{returningId === b.id ? "Checking in..." : "Acknowledge Return Received"}</span>
+                            </MagneticButton>
+                          ) : (
+                            <p className="text-[11px] text-amber-700 font-medium">Return unlocks after payment</p>
+                          )}
                         </div>
                       ) : (
                         <span className="text-xs text-slate-500 font-medium">{b.status}</span>
@@ -615,7 +627,7 @@ export default function BookingsPage() {
                         </div>
                       )}
 
-                      {(b.status === "Approved" || b.status === "Active") && (
+                      {(b.status === "Approved" || b.status === "Active") && b.payment_status === "paid" && (
                         <MagneticButton
                           onClick={() => handleReturnEquipment(b, "renter")}
                           disabled={returningId === b.id}
@@ -676,7 +688,10 @@ export default function BookingsPage() {
                     रु{Number(activePaymentBooking.total_price).toLocaleString()}
                   </p>
                   <p className="text-xs text-slate-500 mt-1 text-center max-w-xs">
-                    Scan using your mobile banking or digital wallet (eSewa / Khalti / ConnectIPS)
+                    Scan this code with your phone camera. Payment is recorded as soon as the code opens, with no bank check.
+                  </p>
+                  <p className="text-[11px] text-slate-400 mt-2 text-center max-w-xs">
+                    Use a phone on the same network, and open EquipShare with this computer&apos;s address so the scan can reach it.
                   </p>
                 </div>
               ) : (
@@ -686,45 +701,26 @@ export default function BookingsPage() {
               )}
             </div>
 
-            {paymentSuccess && (
+            {paymentSuccess ? (
               <div className="mb-4 rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-center text-xs text-emerald-800 space-y-1">
-                <p className="font-bold text-sm text-emerald-700">✓ Payment Confirmed Successfully!</p>
+                <p className="font-bold text-sm text-emerald-700">Payment successful</p>
                 <p>
-                  Official receipt <strong>#{receiptInfo?.invoiceNo || "INV"}</strong> has been generated and dispatched to your email.
+                  Receipt <strong>#{receiptInfo?.invoiceNo || "INV"}</strong> is ready. Continuing to your dashboard.
                 </p>
-                {receiptInfo?.previewUrl && (
-                  <p className="pt-1">
-                    <a
-                      href={receiptInfo.previewUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 font-bold text-brand-700 underline hover:text-brand-900"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open Email Preview (Ethereal Mailbox)</span>
-                    </a>
-                  </p>
-                )}
               </div>
-            )}
+            ) : qrDataUrl ? (
+              <p className="mb-4 text-center text-xs font-medium text-slate-600">
+                Waiting for a scan…
+              </p>
+            ) : null}
 
-            {/* Mock payment confirmation button */}
-            <div className="space-y-2">
-              <button
-                onClick={handleConfirmPayment}
-                disabled={confirmingPayment || paymentSuccess || loadingQr}
-                className="btn-primary w-full text-sm"
-              >
-                {confirmingPayment ? "Verifying Payment..." : paymentSuccess ? "Paid!" : "Simulate Payment Success"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setActivePaymentBooking(null)}
-                className="w-full text-center text-xs text-slate-500 hover:text-slate-800 py-1"
-              >
-                Close
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setActivePaymentBooking(null)}
+              className="w-full text-center text-xs text-slate-500 hover:text-slate-800 py-1"
+            >
+              Close
+            </button>
           </div>
         </div>
       )}

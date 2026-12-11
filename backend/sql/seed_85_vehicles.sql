@@ -8,20 +8,23 @@ BEGIN;
 
 -- 1. Insert Additional Fleet Owners
 INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
+VALUES ('5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c', 'Nepal National Fleet Depot', 'depot@equipshare.np', '+977-9800000000', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
+ON CONFLICT DO NOTHING;
+INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('a1b2c3d4-e5f6-47a8-b9c0-111111111111', 'Everest Heavy Equipment Hub', 'everest.fleet@equipshare.np', '+977-9801122334', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('a1b2c3d4-e5f6-47a8-b9c0-222222222222', 'Himalayan Earthmovers & Infra', 'himalayan.earth@equipshare.np', '+977-9841239876', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('a1b2c3d4-e5f6-47a8-b9c0-333333333333', 'Gandaki Plant & Tipper Rentals', 'gandaki.plant@equipshare.np', '+977-9856012345', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('a1b2c3d4-e5f6-47a8-b9c0-444444444444', 'Lumbini Heavy Fleet Logistics', 'lumbini.haulage@equipshare.np', '+977-9812345678', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 INSERT INTO users (id, full_name, email, phone_number, password_hash, user_type, is_disabled)
 VALUES ('a1b2c3d4-e5f6-47a8-b9c0-555555555555', 'Chitwan Commercial Machinery', 'chitwan.machinery@equipshare.np', '+977-9865432109', '$2a$10$X7pUj3rRkC5v2d8xQ9y1eeW3aB2c4d5e6f7g8h9i0j1k2l3m4n5o', 'owner', FALSE)
-ON CONFLICT (email) DO NOTHING;
+ON CONFLICT DO NOTHING;
 
 -- 2. Insert 85 Detailed Heavy Construction Vehicles & Tippers
 INSERT INTO equipment (owner_id, title, category, sub_category, description, price_per_day, location, image_url, is_available)
