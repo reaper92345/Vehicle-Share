@@ -1,7 +1,13 @@
+const crypto = require("crypto");
 const { pool } = require("../db/pool");
 const { asyncHandler } = require("../utils/async-handler");
 const { isNonEmptyString, parsePositiveInteger } = require("../utils/validation");
-const { calculateDynamicQuote } = require("../utils/pricing");
+const { calculateDynamicQuote, calculateMobilizationCharge } = require("../utils/pricing");
+const {
+  resolveDeliveryPlace,
+  getDrivingDistance,
+  resolveEquipmentOrigin,
+} = require("../services/maps.service");
 
 const BOOKING_STATUSES = ["Pending", "Approved", "Active", "Completed", "Cancelled"];
 
@@ -16,89 +22,319 @@ function getBookingOverlapQuery() {
   `;
 }
 
-const createBooking = asyncHandler(async (req, res) => {
-  if (req.user.userType !== "renter" && req.user.userType !== "both") {
-    return res.status(403).json({ error: "Only renters can create booking requests." });
-  }
+function createHttpError(status, message, extra = {}) {
+  const err = new Error(message);
+  err.status = status;
+  Object.assign(err, extra);
+  return err;
+}
 
-  const { equipment_id, start_date, end_date, terms_accepted, deployment_location } = req.body || {};
-
-  if (!terms_accepted) {
-    return res.status(400).json({ error: "You must accept the EquipShare Rental Agreement & Terms before submitting a booking." });
-  }
+async function prepareBookingItem(rawItem, batchReservations = []) {
+  const {
+    equipment_id,
+    start_date,
+    end_date,
+    deployment_location,
+    delivery_place_id,
+    delivery_lat,
+    delivery_lng,
+  } = rawItem || {};
 
   if (!Number.isInteger(Number(equipment_id)) || Number(equipment_id) <= 0) {
-    return res.status(400).json({ error: "equipment_id must be a positive integer." });
+    throw createHttpError(400, "equipment_id must be a positive integer.");
   }
 
   if (!start_date || !end_date || new Date(start_date) == "Invalid Date" || new Date(end_date) == "Invalid Date") {
-    return res.status(400).json({ error: "start_date and end_date must be valid ISO dates." });
+    throw createHttpError(400, "start_date and end_date must be valid ISO dates.");
   }
 
   const start = new Date(`${start_date}T00:00:00.000Z`);
   const end = new Date(`${end_date}T00:00:00.000Z`);
 
   if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || start > end) {
-    return res.status(400).json({ error: "end_date must be on or after start_date." });
+    throw createHttpError(400, "end_date must be on or after start_date.");
   }
+
+  const startStr = start.toISOString().slice(0, 10);
+  const endStr = end.toISOString().slice(0, 10);
 
   let siteLocation = null;
   if (deployment_location !== undefined && deployment_location !== null && deployment_location !== "") {
-    if (!isNonEmptyString(deployment_location, 200)) {
-      return res.status(400).json({ error: "deployment_location must be 200 characters or fewer." });
+    if (!isNonEmptyString(deployment_location, 250)) {
+      throw createHttpError(400, "deployment_location must be 250 characters or fewer.");
     }
     siteLocation = deployment_location.trim();
   }
 
   const equipmentResult = await pool.query(
-    `SELECT id, owner_id, category, price_per_day, is_available, title, COALESCE(quantity, 1) AS quantity
+    `SELECT id, owner_id, category, price_per_day, is_available, title, location, latitude, longitude, COALESCE(quantity, 1) AS quantity
      FROM equipment
      WHERE id = $1`,
-    [equipment_id]
+    [Number(equipment_id)]
   );
 
   if (equipmentResult.rowCount === 0) {
-    return res.status(404).json({ error: "Equipment listing not found." });
+    throw createHttpError(404, `Equipment listing #${equipment_id} not found.`);
   }
 
   const equipment = equipmentResult.rows[0];
   if (!equipment.is_available) {
-    return res.status(409).json({ error: "This equipment is not currently available for booking." });
+    throw createHttpError(409, `${equipment.title} is not currently available for booking.`);
   }
 
   const overlapResult = await pool.query(getBookingOverlapQuery(), [
     equipment.id,
-    start.toISOString().slice(0, 10),
-    end.toISOString().slice(0, 10),
+    startStr,
+    endStr,
   ]);
 
   const maxUnits = Math.max(1, Number(equipment.quantity) || 1);
-  if (overlapResult.rowCount >= maxUnits) {
-    return res.status(409).json({
-      error: `All ${maxUnits} unit(s) of this equipment are already booked for the requested date range.`,
-      conflictingBookingIds: overlapResult.rows.map((row) => row.id),
-    });
+  const inBatchOverlaps = batchReservations.filter(
+    (r) => Number(r.equipmentId) === Number(equipment.id) && r.startStr <= endStr && r.endStr >= startStr
+  ).length;
+
+  if (overlapResult.rowCount + inBatchOverlaps >= maxUnits) {
+    throw createHttpError(
+      409,
+      `All ${maxUnits} unit(s) of ${equipment.title} are already booked for ${startStr} to ${endStr}.`,
+      { conflictingBookingIds: overlapResult.rows.map((row) => row.id) }
+    );
   }
 
   const differenceInMs = end.getTime() - start.getTime();
   const dayCount = Math.max(1, Math.ceil(differenceInMs / (1000 * 60 * 60 * 24)) + 1);
 
-  // Apply Yield Management & Duration Discount Pricing Algorithm
   const dynamicQuote = calculateDynamicQuote({
     pricePerDay: equipment.price_per_day,
     rentalDays: dayCount,
     category: equipment.category,
   });
-  const totalPrice = dynamicQuote.algorithmTotal;
+
+  let deliveryLat = null;
+  let deliveryLng = null;
+  let deliveryDistanceKm = null;
+  let transportationFee = 0;
+
+  const hasDeliveryCoords =
+    delivery_lat !== undefined &&
+    delivery_lng !== undefined &&
+    delivery_lat !== null &&
+    delivery_lng !== null &&
+    delivery_lat !== "" &&
+    delivery_lng !== "";
+
+  if (siteLocation || delivery_place_id || hasDeliveryCoords) {
+    try {
+      const origin = resolveEquipmentOrigin(equipment);
+      const destination = await resolveDeliveryPlace({
+        placeId: delivery_place_id ? String(delivery_place_id).trim() : undefined,
+        address: siteLocation || undefined,
+        lat: delivery_lat,
+        lng: delivery_lng,
+      });
+      const distance = await getDrivingDistance(origin, destination);
+      const mobilization = calculateMobilizationCharge(distance.distanceKm, equipment.category);
+
+      siteLocation = siteLocation || destination.formattedAddress || destination.address;
+      deliveryLat = destination.lat;
+      deliveryLng = destination.lng;
+      deliveryDistanceKm = distance.distanceKm;
+      transportationFee = mobilization.totalMobilization;
+    } catch (err) {
+      if (process.env.GOOGLE_MAPS_API_KEY || err.status === 422) {
+        throw createHttpError(err.status || 422, err.message || "Unable to verify delivery location distance.");
+      }
+      console.warn("[Bookings] Delivery place could not be geocoded:", err.message);
+    }
+  }
+
+  const totalPrice = dynamicQuote.algorithmTotal + transportationFee;
+
+  return {
+    equipmentId: equipment.id,
+    equipmentTitle: equipment.title,
+    maxUnits,
+    startStr,
+    endStr,
+    totalPrice,
+    siteLocation,
+    deliveryLat,
+    deliveryLng,
+    deliveryDistanceKm,
+    transportationFee,
+  };
+}
+
+const createBooking = asyncHandler(async (req, res) => {
+  if (req.user.userType !== "renter" && req.user.userType !== "both") {
+    return res.status(403).json({ error: "Only renters can create booking requests." });
+  }
+
+  const body = req.body || {};
+  if (!body.terms_accepted) {
+    return res.status(400).json({ error: "You must accept the EquipShare Rental Agreement & Terms before submitting a booking." });
+  }
+
+  let prepared;
+  try {
+    prepared = await prepareBookingItem(body);
+  } catch (err) {
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.conflictingBookingIds ? { conflictingBookingIds: err.conflictingBookingIds } : {}),
+    });
+  }
 
   const bookingResult = await pool.query(
-    `INSERT INTO bookings (equipment_id, renter_id, start_date, end_date, total_price, status, payment_status, terms_accepted_at, deployment_location)
-     VALUES ($1, $2, $3, $4, $5, 'Pending', 'unpaid', NOW(), $6)
+    `INSERT INTO bookings (
+       equipment_id,
+       renter_id,
+       start_date,
+       end_date,
+       total_price,
+       status,
+       payment_status,
+       terms_accepted_at,
+       deployment_location,
+       delivery_latitude,
+       delivery_longitude,
+       delivery_distance_km,
+       transportation_fee,
+       booking_group_id
+     )
+     VALUES ($1, $2, $3, $4, $5, 'Pending', 'unpaid', NOW(), $6, $7, $8, $9, $10, $11)
      RETURNING *`,
-    [equipment.id, req.user.id, start.toISOString().slice(0, 10), end.toISOString().slice(0, 10), totalPrice, siteLocation]
+    [
+      prepared.equipmentId,
+      req.user.id,
+      prepared.startStr,
+      prepared.endStr,
+      prepared.totalPrice,
+      prepared.siteLocation,
+      prepared.deliveryLat,
+      prepared.deliveryLng,
+      prepared.deliveryDistanceKm,
+      prepared.transportationFee,
+      null,
+    ]
   );
 
   return res.status(201).json({ booking: bookingResult.rows[0] });
+});
+
+const createBatchBookings = asyncHandler(async (req, res) => {
+  if (req.user.userType !== "renter" && req.user.userType !== "both") {
+    return res.status(403).json({ error: "Only renters can create booking requests." });
+  }
+
+  const { terms_accepted, items } = req.body || {};
+  if (!terms_accepted) {
+    return res.status(400).json({ error: "You must accept the EquipShare Rental Agreement & Terms before submitting bookings." });
+  }
+
+  if (!Array.isArray(items) || items.length === 0 || items.length > 20) {
+    return res.status(400).json({ error: "items must be a non-empty array of 1 to 20 vehicles." });
+  }
+
+  const preparedItems = [];
+  try {
+    for (const item of items) {
+      const prepared = await prepareBookingItem(item, preparedItems);
+      preparedItems.push(prepared);
+    }
+  } catch (err) {
+    return res.status(err.status || 400).json({
+      error: err.message,
+      ...(err.conflictingBookingIds ? { conflictingBookingIds: err.conflictingBookingIds } : {}),
+    });
+  }
+
+  const bookingGroupId = preparedItems.length > 1 ? crypto.randomUUID() : null;
+  const equipmentIds = [...new Set(preparedItems.map((p) => Number(p.equipmentId)))];
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+
+    // Lock equipment rows to prevent concurrent overbooking of multi-unit listings
+    await client.query(
+      `SELECT id FROM equipment WHERE id = ANY($1::bigint[]) FOR UPDATE`,
+      [equipmentIds]
+    );
+
+    const createdBookings = [];
+    const committedInTx = [];
+
+    for (const prepared of preparedItems) {
+      const overlapResult = await client.query(getBookingOverlapQuery(), [
+        prepared.equipmentId,
+        prepared.startStr,
+        prepared.endStr,
+      ]);
+
+      const inBatchOverlaps = committedInTx.filter(
+        (r) => Number(r.equipmentId) === Number(prepared.equipmentId) && r.startStr <= prepared.endStr && r.endStr >= prepared.startStr
+      ).length;
+
+      if (overlapResult.rowCount + inBatchOverlaps >= prepared.maxUnits) {
+        await client.query("ROLLBACK");
+        return res.status(409).json({
+          error: `All ${prepared.maxUnits} unit(s) of ${prepared.equipmentTitle} are already booked for ${prepared.startStr} to ${prepared.endStr}.`,
+          conflictingBookingIds: overlapResult.rows.map((row) => row.id),
+        });
+      }
+
+      const insertResult = await client.query(
+        `INSERT INTO bookings (
+           equipment_id,
+           renter_id,
+           start_date,
+           end_date,
+           total_price,
+           status,
+           payment_status,
+           terms_accepted_at,
+           deployment_location,
+           delivery_latitude,
+           delivery_longitude,
+           delivery_distance_km,
+           transportation_fee,
+           booking_group_id
+         )
+         VALUES ($1, $2, $3, $4, $5, 'Pending', 'unpaid', NOW(), $6, $7, $8, $9, $10, $11)
+         RETURNING *`,
+        [
+          prepared.equipmentId,
+          req.user.id,
+          prepared.startStr,
+          prepared.endStr,
+          prepared.totalPrice,
+          prepared.siteLocation,
+          prepared.deliveryLat,
+          prepared.deliveryLng,
+          prepared.deliveryDistanceKm,
+          prepared.transportationFee,
+          bookingGroupId,
+        ]
+      );
+
+      createdBookings.push(insertResult.rows[0]);
+      committedInTx.push(prepared);
+    }
+
+    await client.query("COMMIT");
+    return res.status(201).json({
+      booking_group_id: bookingGroupId,
+      bookings: createdBookings,
+    });
+  } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch (_) {}
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 const updateBookingStatus = asyncHandler(async (req, res) => {
@@ -206,7 +442,10 @@ const getMyBookings = asyncHandler(async (req, res) => {
     `SELECT b.id, b.equipment_id, b.renter_id, b.start_date, b.end_date,
             b.total_price, b.status, b.payment_status, b.created_at, b.updated_at,
             b.terms_accepted_at, b.deployment_location,
-            e.title AS equipment_title, e.location, e.price_per_day, e.image_url, e.owner_id,
+            b.delivery_latitude, b.delivery_longitude, b.delivery_distance_km, b.transportation_fee,
+            b.booking_group_id,
+            e.title AS equipment_title, e.location, e.latitude AS equipment_latitude, e.longitude AS equipment_longitude,
+            e.price_per_day, e.image_url, e.owner_id,
             u.full_name AS owner_name, u.email AS owner_email, u.phone_number AS owner_phone
      FROM bookings b
      JOIN equipment e ON e.id = b.equipment_id
@@ -350,6 +589,7 @@ const deleteBooking = asyncHandler(async (req, res) => {
 
 module.exports = {
   createBooking,
+  createBatchBookings,
   updateBookingStatus,
   returnBooking,
   getMyBookings,

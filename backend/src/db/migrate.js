@@ -60,6 +60,12 @@ async function runStartupMigrations() {
   await pool.query(`
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS terms_accepted_at TIMESTAMPTZ;
     ALTER TABLE bookings ADD COLUMN IF NOT EXISTS deployment_location TEXT;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS delivery_latitude NUMERIC(9, 6);
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS delivery_longitude NUMERIC(9, 6);
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS delivery_distance_km NUMERIC(8, 2);
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS transportation_fee NUMERIC(12, 2) NOT NULL DEFAULT 0;
+    ALTER TABLE bookings ADD COLUMN IF NOT EXISTS booking_group_id UUID;
+    CREATE INDEX IF NOT EXISTS bookings_group_id_idx ON bookings(booking_group_id);
   `);
 
   // 4. Equipment inspections and maintenance logs

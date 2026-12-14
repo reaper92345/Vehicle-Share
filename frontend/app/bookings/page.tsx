@@ -38,6 +38,16 @@ interface Booking {
   status: "Pending" | "Approved" | "Active" | "Completed" | "Cancelled" | string;
   payment_status: "paid" | "unpaid" | string;
   created_at?: string;
+  booking_group_id?: string | null;
+  deployment_location?: string | null;
+  delivery_distance_km?: string | number | null;
+}
+
+interface GroupPaymentTarget {
+  groupId: string;
+  amount: number;
+  count: number;
+  bookingIds: Array<string | number>;
 }
 
 export default function BookingsPage() {
@@ -58,7 +68,12 @@ export default function BookingsPage() {
 
   // QR Payment modal state (for renters paying)
   const [activePaymentBooking, setActivePaymentBooking] = useState<Booking | null>(null);
+  const [activeGroupPayment, setActiveGroupPayment] = useState<GroupPaymentTarget | null>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [paymentUrl, setPaymentUrl] = useState<string | null>(null);
+  const [qrIsLocalhost, setQrIsLocalhost] = useState(false);
+  const [customLanIp, setCustomLanIp] = useState("");
+  const [showIpEditor, setShowIpEditor] = useState(false);
   const [loadingQr, setLoadingQr] = useState(false);
   const [paymentError, setPaymentError] = useState<string | null>(null);
   const [paymentSuccess, setPaymentSuccess] = useState(false);
@@ -191,9 +206,33 @@ export default function BookingsPage() {
   };
 
   // Renter action: QR payment modal
-  const handleOpenPayment = async (booking: Booking) => {
+  const buildQrEndpoint = (path: string, overrideIp?: string) => {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+    const api = new URL(apiUrl);
+    const savedIp = (overrideIp !== undefined ? overrideIp : localStorage.getItem("equipshare_lan_ip") || "").trim();
+    if (overrideIp === undefined && savedIp) {
+      setCustomLanIp(savedIp);
+    }
+    const browserHost = window.location.hostname;
+    const isBrowserLoopback = ["localhost", "127.0.0.1", "::1", "[::1]", "0.0.0.0"].includes(browserHost.toLowerCase());
+    const portSuffix = api.port ? `:${api.port}` : "";
+    let qrEndpoint = `${apiUrl}${path}`;
+    if (savedIp) {
+      const scanOrigin = `${window.location.protocol}//${savedIp}${portSuffix}`;
+      qrEndpoint += `?origin=${encodeURIComponent(scanOrigin)}`;
+    } else if (!isBrowserLoopback) {
+      const scanOrigin = `${window.location.protocol}//${browserHost}${portSuffix}`;
+      qrEndpoint += `?origin=${encodeURIComponent(scanOrigin)}`;
+    }
+    return qrEndpoint;
+  };
+
+  const handleOpenPayment = async (booking: Booking, overrideIp?: string) => {
+    setActiveGroupPayment(null);
     setActivePaymentBooking(booking);
     setQrDataUrl(null);
+    setPaymentUrl(null);
+    setQrIsLocalhost(false);
     setPaymentError(null);
     setPaymentSuccess(false);
     setReceiptInfo(null);
@@ -201,14 +240,18 @@ export default function BookingsPage() {
 
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
     try {
-      const api = new URL(apiUrl);
-      const scanOrigin = `${window.location.protocol}//${window.location.hostname}${api.port ? `:${api.port}` : ""}`;
-      const res = await fetch(`${apiUrl}/api/payments/${booking.id}/qr?origin=${encodeURIComponent(scanOrigin)}`, {
+      const qrEndpoint = buildQrEndpoint(`/api/payments/${booking.id}/qr`, overrideIp);
+
+      const res = await fetch(qrEndpoint, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (res.ok) {
         const data = await res.json();
         setQrDataUrl(data.qrDataUrl);
+        setPaymentUrl(data.paymentUrl || null);
+        const isLocal = Boolean(data.isLocalhost);
+        setQrIsLocalhost(isLocal);
+        if (isLocal) setShowIpEditor(true);
       } else {
         const err = await res.json().catch(() => ({}));
         setPaymentError(err.error || "Failed to generate QR payment code.");
@@ -267,6 +310,105 @@ export default function BookingsPage() {
       window.clearTimeout(proceedTimer);
     };
   }, [activePaymentBooking, token, paymentSuccess, qrDataUrl, router]);
+
+  const handleOpenGroupPayment = async (groupId: string, overrideIp?: string) => {
+    setActivePaymentBooking(null);
+    setActiveGroupPayment({ groupId, amount: 0, count: 0, bookingIds: [] });
+    setQrDataUrl(null);
+    setPaymentUrl(null);
+    setQrIsLocalhost(false);
+    setPaymentError(null);
+    setPaymentSuccess(false);
+    setReceiptInfo(null);
+    setLoadingQr(true);
+
+    try {
+      const qrEndpoint = buildQrEndpoint(`/api/payments/group/${groupId}/qr`, overrideIp);
+      const res = await fetch(qrEndpoint, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setQrDataUrl(data.qrDataUrl);
+        setPaymentUrl(data.paymentUrl || null);
+        const isLocal = Boolean(data.isLocalhost);
+        setQrIsLocalhost(isLocal);
+        if (isLocal) setShowIpEditor(true);
+        setActiveGroupPayment({
+          groupId,
+          amount: Number(data.amount) || 0,
+          count: Number(data.payableCount) || 0,
+          bookingIds: Array.isArray(data.bookingIds) ? data.bookingIds : [],
+        });
+      } else {
+        const err = await res.json().catch(() => ({}));
+        setPaymentError(err.error || "Failed to generate group QR payment code.");
+      }
+    } catch {
+      setPaymentError("Network error while generating group QR code.");
+    } finally {
+      setLoadingQr(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!activeGroupPayment || !token || paymentSuccess || !qrDataUrl) return;
+    if (activeGroupPayment.bookingIds.length === 0) return;
+    let stopped = false;
+    let proceedTimer = 0;
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+    const groupId = activeGroupPayment.groupId;
+    const expectedIds = activeGroupPayment.bookingIds.map(String);
+
+    const check = async () => {
+      try {
+        const res = await fetch(`${apiUrl}/api/payments/group/${groupId}/status`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok || stopped) return;
+        const data = await res.json();
+        const bookings = Array.isArray(data.bookings) ? data.bookings : [];
+        const paidIds = new Set(
+          bookings.filter((b: { id: string | number; payment_status: string }) => b.payment_status === "paid").map((b: { id: string | number }) => String(b.id))
+        );
+        if (!expectedIds.every((id) => paidIds.has(id)) || stopped) return;
+
+        stopped = true;
+        const invoices = bookings
+          .filter((b: { id: string | number }) => expectedIds.includes(String(b.id)))
+          .map((b: { invoiceNo?: string }) => b.invoiceNo)
+          .filter(Boolean)
+          .join(", ");
+        setPaymentSuccess(true);
+        setReceiptInfo({ invoiceNo: invoices || "INV" });
+        setActionSuccess(`Group payment successful. Receipts ${invoices || "are ready"}.`);
+        setRenterBookings((prev) =>
+          prev.map((b) =>
+            expectedIds.includes(String(b.id))
+              ? {
+                  ...b,
+                  payment_status: "paid",
+                  status: b.status === "Approved" ? "Active" : b.status,
+                }
+              : b
+          )
+        );
+        proceedTimer = window.setTimeout(() => {
+          setActiveGroupPayment(null);
+          router.push("/hire/dashboard");
+        }, 1800);
+      } catch {
+        // Keep polling until the scan is received.
+      }
+    };
+
+    const timer = window.setInterval(check, 2000);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+      window.clearTimeout(proceedTimer);
+    };
+  }, [activeGroupPayment, token, paymentSuccess, qrDataUrl, router]);
 
   const handleReturnEquipment = async (booking: Booking, userRoleType: "renter" | "owner") => {
     if (!token) return;
@@ -340,6 +482,30 @@ export default function BookingsPage() {
   };
 
   const currentBookings = activeTab === "owner" ? ownerBookings : renterBookings;
+
+  const bookingSections = useMemo(() => {
+    const source = activeTab === "owner" ? ownerBookings : renterBookings;
+    if (activeTab !== "renter") {
+      return source.map((b) => ({ key: `single-${b.id}`, groupId: null as string | null, items: [b] }));
+    }
+    const sections: { key: string; groupId: string | null; items: Booking[] }[] = [];
+    const indexByGroup = new Map<string, number>();
+    for (const booking of source) {
+      const groupId = booking.booking_group_id ? String(booking.booking_group_id) : null;
+      if (!groupId) {
+        sections.push({ key: `single-${booking.id}`, groupId: null, items: [booking] });
+        continue;
+      }
+      const existing = indexByGroup.get(groupId);
+      if (existing === undefined) {
+        indexByGroup.set(groupId, sections.length);
+        sections.push({ key: `group-${groupId}`, groupId, items: [booking] });
+      } else {
+        sections[existing].items.push(booking);
+      }
+    }
+    return sections;
+  }, [activeTab, ownerBookings, renterBookings]);
 
   return (
     <main className="min-h-screen bg-slate-50 pb-20">
@@ -479,7 +645,52 @@ export default function BookingsPage() {
         {/* Bookings List */}
         {!loading && token && currentBookings.length > 0 && (
           <div className="space-y-4">
-            {currentBookings.map((b) => (
+            {bookingSections.map((section) => {
+              const isMulti = Boolean(section.groupId) && section.items.length > 1;
+              const payableItems = section.items.filter(
+                (item) => (item.status === "Approved" || item.status === "Active") && item.payment_status !== "paid"
+              );
+              const payableTotal = payableItems.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0);
+              const groupTotal = section.items.reduce((sum, item) => sum + (Number(item.total_price) || 0), 0);
+
+              return (
+              <div key={section.key} className={isMulti ? "space-y-3 rounded-2xl border border-brand-200 bg-brand-50/40 p-3" : ""}>
+                {isMulti && section.groupId && (
+                  <div className="rounded-xl border border-brand-200 bg-white px-4 py-3">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div>
+                        <p className="text-sm font-bold text-slate-900">Multi-Vehicle Order</p>
+                        <p className="text-xs text-slate-600 mt-0.5">
+                          {section.items.length} vehicles · combined रु{groupTotal.toLocaleString()}
+                        </p>
+                      </div>
+                      {payableItems.length >= 2 && (
+                        <MagneticButton
+                          onClick={() => handleOpenGroupPayment(section.groupId as string)}
+                          className="btn-primary text-xs py-2 px-4 whitespace-nowrap bg-indigo-700 hover:bg-indigo-800 text-white rounded-xl flex items-center gap-1.5"
+                        >
+                          <QrCode className="w-3.5 h-3.5" />
+                          <span>Pay All Approved (रु{payableTotal.toLocaleString()})</span>
+                        </MagneticButton>
+                      )}
+                    </div>
+                    <ul className="mt-3 space-y-1 text-xs text-slate-600">
+                      {section.items.map((item) => (
+                        <li key={item.id} className="flex items-start gap-1.5">
+                          <MapPin className="w-3 h-3 mt-0.5 text-slate-400 shrink-0" />
+                          <span>
+                            <span className="font-semibold text-slate-800">{item.equipment_title}:</span>{" "}
+                            {item.deployment_location || "Delivery address pending"}
+                            {item.delivery_distance_km != null && item.delivery_distance_km !== ""
+                              ? ` · ${Number(item.delivery_distance_km)} km`
+                              : ""}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
+            {section.items.map((b) => (
               <div
                 key={b.id}
                 className="card p-6 flex flex-col md:flex-row md:items-center justify-between gap-6 hover:shadow-md transition"
@@ -549,6 +760,18 @@ export default function BookingsPage() {
                         {String(b.start_date).slice(0, 10)} to {String(b.end_date).slice(0, 10)}
                       </span>
                     </div>
+
+                    {activeTab === "renter" && (b.deployment_location || b.delivery_distance_km != null) && (
+                      <p className="text-xs text-slate-600 flex items-start gap-1.5 pt-1">
+                        <MapPin className="w-3.5 h-3.5 text-slate-400 mt-0.5 shrink-0" />
+                        <span>
+                          Delivery: {b.deployment_location || "Address on file"}
+                          {b.delivery_distance_km != null && b.delivery_distance_km !== ""
+                            ? ` · ${Number(b.delivery_distance_km)} km`
+                            : ""}
+                        </span>
+                      </p>
+                    )}
 
                     <p className="text-base font-bold text-slate-900 pt-1">
                       Total: <span className="text-brand-700">रु{Number(b.total_price).toLocaleString()}</span>
@@ -653,16 +876,22 @@ export default function BookingsPage() {
                 </div>
               </div>
             ))}
+              </div>
+              );
+            })}
           </div>
         )}
       </div>
 
       {/* QR Payment Modal */}
-      {activePaymentBooking && (
+      {(activePaymentBooking || activeGroupPayment) && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm animate-fade-in">
           <div className="card w-full max-w-md p-6 bg-white relative">
             <button
-              onClick={() => setActivePaymentBooking(null)}
+              onClick={() => {
+                setActivePaymentBooking(null);
+                setActiveGroupPayment(null);
+              }}
               className="absolute top-4 right-4 text-slate-400 hover:text-slate-600 font-bold text-lg"
             >
               ✕
@@ -670,7 +899,9 @@ export default function BookingsPage() {
 
             <h3 className="text-xl font-bold text-slate-900">Scan QR to Pay</h3>
             <p className="text-xs text-slate-500 mt-1">
-              Rental for {activePaymentBooking.equipment_title}
+              {activeGroupPayment
+                ? `Multi-vehicle order · ${activeGroupPayment.count || "approved"} vehicle(s)`
+                : `Rental for ${activePaymentBooking?.equipment_title}`}
             </p>
 
             <div className="my-6 flex flex-col items-center justify-center">
@@ -685,14 +916,64 @@ export default function BookingsPage() {
                     <img src={qrDataUrl} alt="Payment QR Code" className="h-56 w-56 object-contain" />
                   </div>
                   <p className="mt-3 text-2xl font-black text-brand-700">
-                    रु{Number(activePaymentBooking.total_price).toLocaleString()}
+                    रु{Number(activeGroupPayment ? activeGroupPayment.amount : activePaymentBooking?.total_price || 0).toLocaleString()}
                   </p>
                   <p className="text-xs text-slate-500 mt-1 text-center max-w-xs">
-                    Scan this code with your phone camera. Payment is recorded as soon as the code opens, with no bank check.
+                    Scan this code with your phone camera on the same Wi-Fi network. Payment is recorded as soon as the link opens.
                   </p>
-                  <p className="text-[11px] text-slate-400 mt-2 text-center max-w-xs">
-                    Use a phone on the same network, and open EquipShare with this computer&apos;s address so the scan can reach it.
-                  </p>
+                  {paymentUrl && (
+                    <div className="mt-2.5 w-full rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-center">
+                      <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Scan Target URL
+                      </p>
+                      <p className="text-[11px] font-mono text-slate-700 break-all mt-0.5">{paymentUrl}</p>
+                      <button
+                        type="button"
+                        onClick={() => setShowIpEditor((prev) => !prev)}
+                        className="mt-1 text-[11px] font-semibold text-brand-700 hover:underline"
+                      >
+                        {showIpEditor ? "Hide IP settings" : "Change device IP"}
+                      </button>
+                    </div>
+                  )}
+                  {(showIpEditor || qrIsLocalhost) && (
+                    <div className="mt-2.5 w-full rounded-xl border border-amber-200 bg-amber-50 p-3 text-left space-y-2">
+                      <p className="text-[11px] text-amber-900 font-medium">
+                        {qrIsLocalhost
+                          ? "QR is using localhost. Enter this computer's LAN IPv4 address (e.g. 192.168.1.76) so your phone can connect:"
+                          : "Override the device LAN IP used in the QR code (leave blank to auto-detect):"}
+                      </p>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={customLanIp}
+                          onChange={(e) => setCustomLanIp(e.target.value)}
+                          placeholder="e.g. 192.168.1.76"
+                          className="input py-1.5 px-2.5 text-xs flex-1 bg-white"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const cleaned = customLanIp.trim();
+                            if (cleaned) {
+                              localStorage.setItem("equipshare_lan_ip", cleaned);
+                            } else {
+                              localStorage.removeItem("equipshare_lan_ip");
+                            }
+                            setShowIpEditor(false);
+                            if (activeGroupPayment) {
+                              handleOpenGroupPayment(activeGroupPayment.groupId, cleaned);
+                            } else if (activePaymentBooking) {
+                              handleOpenPayment(activePaymentBooking, cleaned);
+                            }
+                          }}
+                          className="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-900 transition whitespace-nowrap"
+                        >
+                          Update QR
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="text-center p-6 text-red-600 text-sm">
@@ -716,7 +997,10 @@ export default function BookingsPage() {
 
             <button
               type="button"
-              onClick={() => setActivePaymentBooking(null)}
+              onClick={() => {
+                setActivePaymentBooking(null);
+                setActiveGroupPayment(null);
+              }}
               className="w-full text-center text-xs text-slate-500 hover:text-slate-800 py-1"
             >
               Close

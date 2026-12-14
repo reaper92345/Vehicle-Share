@@ -47,6 +47,11 @@ CREATE TABLE bookings (
     payment_status VARCHAR(20) NOT NULL DEFAULT 'unpaid',
     terms_accepted_at TIMESTAMPTZ,
     deployment_location TEXT,
+    delivery_latitude NUMERIC(9, 6),
+    delivery_longitude NUMERIC(9, 6),
+    delivery_distance_km NUMERIC(8, 2),
+    transportation_fee NUMERIC(12, 2) NOT NULL DEFAULT 0,
+    booking_group_id UUID,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     CHECK (end_date >= start_date)
@@ -55,6 +60,7 @@ CREATE TABLE bookings (
 CREATE INDEX bookings_equipment_status_dates_idx
     ON bookings(equipment_id, status, start_date, end_date);
 CREATE INDEX bookings_renter_id_idx ON bookings(renter_id);
+CREATE INDEX bookings_group_id_idx ON bookings(booking_group_id);
 
 CREATE TABLE reviews (
     id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

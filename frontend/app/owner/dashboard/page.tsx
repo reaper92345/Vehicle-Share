@@ -16,7 +16,8 @@ import {
   Phone,
   Mail,
   Pencil,
-  RotateCcw
+  RotateCcw,
+  ClipboardCheck
 } from "lucide-react";
 import PortalNav from "../../../components/PortalNav";
 import {
@@ -28,6 +29,7 @@ import {
   useNotification,
 } from "../../../components/smoothui";
 import { EquipmentTrackingMap } from "../../../components/EquipmentTrackingMap";
+import { InspectionModal } from "../../../components/InspectionModal";
 
 import {
   Chart as ChartJS,
@@ -124,6 +126,45 @@ export default function ModernOwnerDashboard() {
   // Detailed Modal state
   const [selectedMachine, setSelectedMachine] = useState<Equipment | null>(null);
   const [returningId, setReturningId] = useState<number | null>(null);
+  const [inspectTarget, setInspectTarget] = useState<Equipment | null>(null);
+  const [machineInspections, setMachineInspections] = useState<Array<{
+    id: number;
+    inspection_type: string;
+    engine_hours: number | string;
+    fuel_level: string;
+    overall_condition: string;
+    checklist_passed: boolean;
+    notes?: string;
+    inspector_name?: string;
+    created_at: string;
+  }>>([]);
+  const [loadingInspections, setLoadingInspections] = useState(false);
+
+  const loadMachineInspections = async (equipmentId: number) => {
+    setLoadingInspections(true);
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000";
+    try {
+      const res = await fetch(`${apiUrl}/api/inspections/equipment/${equipmentId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setMachineInspections(data.inspections || []);
+      } else {
+        setMachineInspections([]);
+      }
+    } catch {
+      setMachineInspections([]);
+    } finally {
+      setLoadingInspections(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedMachine) {
+      loadMachineInspections(selectedMachine.id);
+    } else {
+      setMachineInspections([]);
+    }
+  }, [selectedMachine]);
 
   useEffect(() => {
     const storedUser = localStorage.getItem("equipshare_user");
@@ -455,7 +496,7 @@ export default function ModernOwnerDashboard() {
             tabs={[
               { id: "overview" as const, label: "Fleet Overview", icon: <Truck className="w-4 h-4" />, badge: equipment.length },
               { id: "deployments" as const, label: "Deployment & Return Monitor", badge: activeDeployments.length, icon: <MapPin className="w-4 h-4" /> },
-              { id: "tracking" as const, label: "Google Maps Telematics", icon: <Navigation className="w-4 h-4" /> },
+              { id: "tracking" as const, label: "OpenStreetMap Telematics", icon: <Navigation className="w-4 h-4" /> },
               { id: "payments" as const, label: "Payment Ledger", badge: paidBookings.length, icon: <CreditCard className="w-4 h-4" /> },
               { id: "directory" as const, label: "User Directory", icon: <Users className="w-4 h-4" /> },
             ]}
@@ -543,12 +584,22 @@ export default function ModernOwnerDashboard() {
                           <Search className="w-3.5 h-3.5" />
                           <span>Inspect Details & Logs</span>
                         </MagneticButton>
-                        <Link href={`/equipment/edit/${eq.id}`}>
-                          <MagneticButton className="w-full text-xs py-2 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 font-medium flex items-center justify-center gap-1.5 transition-colors">
-                            <Pencil className="w-3.5 h-3.5" />
-                            <span>Edit Listing</span>
-                          </MagneticButton>
-                        </Link>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setInspectTarget(eq)}
+                            className="w-full text-xs py-2 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 font-medium flex items-center justify-center gap-1.5 transition-colors"
+                          >
+                            <ClipboardCheck className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Log Check</span>
+                          </button>
+                          <Link href={`/equipment/edit/${eq.id}`}>
+                            <MagneticButton className="w-full text-xs py-2 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 font-medium flex items-center justify-center gap-1.5 transition-colors">
+                              <Pencil className="w-3.5 h-3.5" />
+                              <span>Edit</span>
+                            </MagneticButton>
+                          </Link>
+                        </div>
                       </div>
                     </TiltCard>
                   );
@@ -827,6 +878,43 @@ export default function ModernOwnerDashboard() {
               })()}
             </div>
 
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-500">Inspection & Condition Logs</h4>
+                <button
+                  type="button"
+                  onClick={() => setInspectTarget(selectedMachine)}
+                  className="text-[11px] font-semibold text-brand-700 hover:underline flex items-center gap-1"
+                >
+                  <ClipboardCheck className="w-3 h-3" /> + Log Inspection
+                </button>
+              </div>
+              {loadingInspections ? (
+                <p className="text-xs text-slate-400">Loading inspection history...</p>
+              ) : machineInspections.length === 0 ? (
+                <p className="text-xs text-slate-400 italic">No inspection logs recorded yet.</p>
+              ) : (
+                <div className="space-y-2 max-h-40 overflow-y-auto pr-1">
+                  {machineInspections.map((ins) => (
+                    <div key={ins.id} className="p-2.5 rounded-xl border border-slate-100 bg-slate-50/60 text-xs flex items-start justify-between gap-2">
+                      <div>
+                        <p className="font-semibold text-slate-800 capitalize">
+                          {ins.inspection_type.replace(/_/g, " ")} · {ins.overall_condition}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          Hours: {ins.engine_hours}h · Fuel: {ins.fuel_level} · {ins.checklist_passed ? "Passed ✓" : "Flagged"}
+                        </p>
+                        {ins.notes && <p className="text-[11px] text-slate-600 mt-1">{ins.notes}</p>}
+                      </div>
+                      <span className="text-[10px] text-slate-400 whitespace-nowrap">
+                        {String(ins.created_at).slice(0, 10)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="pt-2 flex justify-end gap-2 border-t border-slate-100">
               <Link href={`/equipment/edit/${selectedMachine.id}`}>
                 <MagneticButton className="text-xs py-2 px-4 rounded-xl border border-brand-200 bg-brand-50 hover:bg-brand-100 text-brand-700 font-medium flex items-center gap-1.5 transition-colors">
@@ -843,6 +931,19 @@ export default function ModernOwnerDashboard() {
           </div>
         )}
       </SmoothModal>
+
+      <InspectionModal
+        isOpen={Boolean(inspectTarget)}
+        onClose={() => setInspectTarget(null)}
+        equipmentId={inspectTarget?.id || null}
+        equipmentTitle={inspectTarget?.title}
+        onInspectionSaved={() => {
+          if (selectedMachine) {
+            loadMachineInspections(selectedMachine.id);
+          }
+          success("Inspection Logged", "Condition check saved to asset history.");
+        }}
+      />
     </main>
   );
 }

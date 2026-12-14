@@ -215,6 +215,16 @@ const listEquipment = asyncHandler(async (req, res) => {
     }
   }
 
+  const filterValues = [...values];
+  const countResult = await pool.query(
+    `SELECT COUNT(*)::int AS total
+     FROM equipment e
+     WHERE ${conditions.join(" AND ")}`,
+    filterValues
+  );
+  const total = countResult.rows[0]?.total || 0;
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
   const offset = (page - 1) * limit;
   values.push(limit, offset);
 
@@ -222,16 +232,25 @@ const listEquipment = asyncHandler(async (req, res) => {
     `SELECT e.id, e.owner_id, e.title, e.category, e.sub_category, e.description,
             e.price_per_day, e.location, e.latitude, e.longitude, e.image_url,
             e.is_available, COALESCE(e.quantity, 1) AS quantity, ${distanceSelectExpr}, e.created_at,
-             u.full_name AS owner_name, u.email AS owner_email, u.phone_number AS owner_phone
+            u.full_name AS owner_name, u.email AS owner_email, u.phone_number AS owner_phone,
+            rev.average_rating, COALESCE(rev.review_count, 0)::int AS review_count
      FROM equipment e
      JOIN users u ON u.id = e.owner_id
+     LEFT JOIN (
+       SELECT b.equipment_id,
+              ROUND(AVG(r.rating)::numeric, 1)::float AS average_rating,
+              COUNT(r.id)::int AS review_count
+       FROM reviews r
+       JOIN bookings b ON b.id = r.booking_id
+       GROUP BY b.equipment_id
+     ) rev ON rev.equipment_id = e.id
      WHERE ${conditions.join(" AND ")}
      ORDER BY ${orderByClause}
      LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values
   );
 
-  return res.status(200).json({ equipment: rows, page, limit });
+  return res.status(200).json({ equipment: rows, page, limit, total, totalPages });
 });
 
 const getEquipmentById = asyncHandler(async (req, res) => {

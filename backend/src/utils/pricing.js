@@ -63,6 +63,33 @@ function calculateDynamicQuote({
   };
 }
 
+/**
+ * Calculate Heavy Machinery mobilization fees from road distance and equipment category.
+ */
+function calculateMobilizationCharge(distanceKm, category = "Construction") {
+  const safeDistance = Math.max(0, Number(distanceKm) || 0);
+  const normalizedCategory = String(category || "").toLowerCase();
+  const isHeavyConstruction =
+    normalizedCategory.includes("construction") ||
+    normalizedCategory.includes("excavator") ||
+    normalizedCategory.includes("grader");
+
+  const baseFee = isHeavyConstruction ? 5000 : 2000;
+  const perKmRate = isHeavyConstruction ? 250 : 120;
+  const distanceFee = Math.round(safeDistance * perKmRate);
+
+  return {
+    baseFee,
+    perKmRate,
+    distanceFee,
+    totalMobilization: baseFee + distanceFee,
+    vehicleType: isHeavyConstruction
+      ? "Multi-Axle Low-Bed Heavy Carrier"
+      : "Standard Heavy Flatbed Truck",
+  };
+}
+
 module.exports = {
   calculateDynamicQuote,
+  calculateMobilizationCharge,
 };

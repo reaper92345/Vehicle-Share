@@ -34,6 +34,10 @@ services:
       JWT_EXPIRES_IN: ${JWT_EXPIRES_IN:-1h}
       PGSSL: "false"
       CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:3000}
+      GOOGLE_MAPS_API_KEY: ${GOOGLE_MAPS_API_KEY:-}
+      GOOGLE_MAPS_COUNTRY_RESTRICTION: ${GOOGLE_MAPS_COUNTRY_RESTRICTION:-np}
+      HOST_LAN_IP: ${HOST_LAN_IP:-}
+      QR_SCAN_ORIGIN: ${QR_SCAN_ORIGIN:-}
     ports:
       - "4000:4000"
     depends_on:

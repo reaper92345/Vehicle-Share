@@ -11,6 +11,7 @@ const paymentRoutes = require("./routes/payments.routes");
 const adminRoutes = require("./routes/admin.routes");
 const userRoutes = require("./routes/user.routes");
 const inspectionRoutes = require("./routes/inspection.routes");
+const mapsRoutes = require("./routes/maps.routes");
 const { notFound, errorHandler } = require("./middleware/error.middleware");
 
 const app = express();
@@ -64,6 +65,7 @@ app.use("/api/payments", paymentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/inspections", inspectionRoutes);
+app.use("/api/maps", mapsRoutes);
 app.use(notFound);
 app.use(errorHandler);
 

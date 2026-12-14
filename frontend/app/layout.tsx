@@ -5,6 +5,12 @@ import { NotificationProvider } from '../components/smoothui';
 export const metadata: Metadata = {
   title: 'EquipShare - Nepal Heavy Equipment Marketplace',
   description: 'Peer-to-peer heavy machinery and construction equipment rental marketplace in Nepal',
+  // Placeholder icon. Swap the file anytime at frontend/public/favicon.ico
+  // (Vehicle-Share-main/frontend/public/favicon.ico).
+  icons: {
+    icon: '/favicon.ico',
+    shortcut: '/favicon.ico',
+  },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

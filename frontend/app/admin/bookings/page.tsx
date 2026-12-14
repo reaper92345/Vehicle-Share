@@ -87,14 +87,33 @@ export default function DetailedAdminBookingsPage() {
     return Math.round(currentTotal - currentTotal / 1.13);
   }, [currentTotal]);
 
-  const viewReceipt = (bookingId: number) => {
+  const viewReceipt = async (bookingId: number) => {
     const token = localStorage.getItem("equipshare_token");
-    window.open(`${apiUrl}/api/payments/${bookingId}/receipt?token=${token}`, "_blank");
-    taxInvoice(
-      `INV-${String(bookingId).padStart(6, "0")}`,
-      "Official 13% IRD VAT Tax Invoice",
-      `${apiUrl}/api/payments/${bookingId}/receipt`
-    );
+    if (!token) {
+      notifyError("Authentication Required", "Please log in again to view receipts.");
+      return;
+    }
+    try {
+      const res = await fetch(`${apiUrl}/api/payments/${bookingId}/receipt`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        notifyError("Receipt Load Failed", err.error || "Could not load VAT tax invoice.");
+        return;
+      }
+      const html = await res.text();
+      const blob = new Blob([html], { type: "text/html" });
+      const url = URL.createObjectURL(blob);
+      window.open(url, "_blank", "noopener,noreferrer");
+      taxInvoice(
+        `INV-${String(bookingId).padStart(6, "0")}`,
+        "Official 13% IRD VAT Tax Invoice",
+        `${apiUrl}/api/payments/${bookingId}/receipt`
+      );
+    } catch (_) {
+      notifyError("Network Error", "Failed to load VAT tax invoice.");
+    }
   };
 
   return (
