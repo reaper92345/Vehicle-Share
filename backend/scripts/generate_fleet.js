@@ -7,6 +7,7 @@ const fs = require('fs');
 // 3. Gandaki Construction & Plant Hire (Pokhara)
 // 4. Lumbini Heavy Fleet & Logistics (Butwal)
 // 5. Eastern Nepal Haulage & Cranes (Biratnagar)
+// 6. janagti
 
 const extraOwners = [
   { id: '5ef234a9-39bd-4f30-9206-bcfcd0ef1f8c', name: 'Nepal National Fleet Depot', email: 'depot@equipshare.np', phone: '+977-9800000000', type: 'owner' },
@@ -27,7 +28,7 @@ const allOwnerIds = [
 ];
 
 const locations = [
-  'Bhaktapur', 'Kathmandu', 'Lalitpur', 'Pokhara', 'Chitwan', 
+  'Bhaktapur', 'Kathmandu', 'Lalitpur', 'Pokhara', 'Chitwan',
   'Butwal', 'Bhairahawa', 'Hetauda', 'Biratnagar', 'Dhading', 'Kavre'
 ];
 
