@@ -9,6 +9,13 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
+      - name: Verify secrets are loaded
+        run: |
+          if [ -z "${{ secrets.AZURE_VM_IP }}" ]; then echo "AZURE_VM_IP is empty"; exit 1; fi
+          if [ -z "${{ secrets.AZURE_VM_USER }}" ]; then echo "AZURE_VM_USER is empty"; exit 1; fi
+          if [ -z "${{ secrets.AZURE_VM_SSH_KEY }}" ]; then echo "AZURE_VM_SSH_KEY is empty"; exit 1; fi
+          echo "All 3 secrets are present."
+
       - name: Deploy via SSH to Azure VM
         uses: appleboy/ssh-action@v1.0.3
         with:
